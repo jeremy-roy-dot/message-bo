@@ -28,6 +28,7 @@ def init_db() -> bool:
         cursor = connection.cursor()
 
         create_table_query = """
+        --Session_nounce and _data are the session information, it can load on successful reinitialization
         CREATE TABLE IF NOT EXISTS users (
             user_id TEXT PRIMARY KEY,
             username VARCHAR(30) NOT NULL UNIQUE,
@@ -35,18 +36,28 @@ def init_db() -> bool:
             session_data BLOB
         );
 
+        --Username is the username of the receiver (not the bot), persona is the persona name, unanswered_messages is a list put into json that stores the messages in the thread that haven't been answered.
         CREATE TABLE IF NOT EXISTS threads (
             thread_id TEXT PRIMARY KEY,
             username VARCHAR(30) NOT NULL UNIQUE,
-            current_feeling TEXT,
-            character TEXT NOT NULL,
+            persona VARCHAR(30) NOT NULL,
             thread_data BLOB,
-            thread_nonce BLOB
+            thread_nonce BLOB,
+            unanswered_messages TEXT
+        );
+
+        -- Table with all the persona you made
+        CREATE TABLE IF NOT EXISTS persona (
+            name VARCHAR(30) PRIMARY KEY,
+            personality TEXT NOT NULL,
+            current_feeling TEXT
+        );
+        
+        CREATE TABLE IF NOT EXISTS scheduled_events (
+            
         );
 
         CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username on users(username);
-
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_threads_username on threads(username);
         """
 
         cursor.executescript(create_table_query)
@@ -411,6 +422,9 @@ def message_maker(thread, username, message_to_answer="This is the initial boot 
                 pause = pause * 2
                 continue
 
+#Decision evaluation
+def reply_evaluation ():
+    pass
 #=============================
 # Instagrapi message manager
 #=============================
@@ -709,5 +723,22 @@ if __name__ == "__main__":
             rt = cl.realtime_connect()
             rt.direct_subscribe()
  
-    #Need to:
-    # - Implement the Decision model so I can have more accurate decision making by the AI
+#Need to:
+# - Implement the Decision model so I can have more accurate decision making by the AI
+
+# Variable to add:
+# - Schedule
+# - Queued messages
+# - Time since received earliest unanswered message
+    
+# Function:
+# - Time received, time since received, typical schedule, persona: answer or not
+# - Received message, time since last answer, typical schedule, persona: answer or not    
+# - Sent message, content of last 5 messages, persona: send another message?
+# - Past event history
+# - Event history per thread
+
+
+# Currently:
+# - Adding the decision model
+# - Reworking the database structure for better presona handling and better architecture for multi thread messaging
