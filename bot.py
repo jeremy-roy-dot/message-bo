@@ -28,7 +28,7 @@ def init_db() -> bool:
         cursor = connection.cursor()
 
         create_table_query = """
-        --Session_nounce and _data are the session information, it can load on successful reinitialization
+        -- Session_nounce and _data are the session information, it can load on successful reinitialization
         CREATE TABLE IF NOT EXISTS users (
             user_id TEXT PRIMARY KEY,
             username VARCHAR(30) NOT NULL UNIQUE,
@@ -36,7 +36,7 @@ def init_db() -> bool:
             session_data BLOB
         );
 
-        --Username is the username of the receiver (not the bot), persona is the persona name, unanswered_messages is a list put into json that stores the messages in the thread that haven't been answered.
+        -- Username is the username of the receiver (not the bot), persona is the persona name, unanswered_messages is a list put into json that stores the messages in the thread that haven't been answered.
         CREATE TABLE IF NOT EXISTS threads (
             thread_id TEXT PRIMARY KEY,
             username VARCHAR(30) NOT NULL UNIQUE,
@@ -53,11 +53,37 @@ def init_db() -> bool:
             current_feeling TEXT
         );
         
-        CREATE TABLE IF NOT EXISTS scheduled_events (
-            
+        -- Table with the events that are part of a persona's schedule, length is in minutes, persona is the presona that has it
+        CREATE TABLE IF NOT EXISTS schedule (
+            id INTEGER PRIMARY KEY,
+            name VARCHAR(30) NOT NULL,
+            description TEXT NOT NULL,
+            length INTEGER NOT NULL,
+            persona VARCHAR(30) NOT NULL
+        );
+        
+        -- Table that holds events that can happen randomly, length in minutes
+        CREATE TABLE IF NOT EXISTS events (
+            id INTEGER PRIMARY KEY,
+            name VARCHAR(30) NOT NULL,
+            description TEXT NOT NULL,
+            length INTEGER NOT NULL
+        );
+
+        -- table that holds events that happened to personas linked with the thread_id
+        CREATE TABLE IF NOT EXISTS event_history (
+            id INTEGER PRIMARY KEY,
+            persona VARCHAR(30) NOT NULL,
+            thread_id TEXT NOT NULL,
+            event_id INTEGER NOT NULL,
+            date TEXT NOT NULL
         );
 
         CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username on users(username);
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_schedules_persona on schedule(persona);
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_history_persona on event_history(persona);
         """
 
         cursor.executescript(create_table_query)
