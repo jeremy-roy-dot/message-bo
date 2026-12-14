@@ -48,7 +48,7 @@ def on_message(payload):
 
 #Fonction linked to the worker
 def worker():
-    global cl, thread, rt
+    global ig_cl, thread, rt
     while True:
         q.get()  # sleeps here until on_message puts something in
         try:
@@ -58,20 +58,22 @@ def worker():
             pass
 
         try:
-            message = cl.direct_messages(thread.id, amount=1)[0]
+            message = ig_cl.direct_messages(thread.id, amount=1)[0]
+            print("New message in the thread")
             if message.is_sent_by_viewer:
+                print("It's a message from the bot")
                 continue  # your own reply woke us up, ignore it
 
             log_format = message.timestamp.strftime("%Y-%m-%d %H:%M:%S")
             print(f"[{log_format}] user: {message.text}")
 
             time.sleep(random.randint(10, 30))
-            cl.direct_send_seen(thread.id)
+            ig_cl.direct_send_seen(thread.id)
 
-            thread = thread_grabber(username)  # after the sleep, so new texts are included
-            thread_saving(username, thread)
+            thread = ig_client.thread_grabber(username, ig_cl)  # after the sleep, so new texts are included
+            ig_client.thread_saving(username, thread, aesgcm)
 
-            reply, new_feeling = message_maker(thread, username, message.text)
+            reply, new_feeling = ai_client.message_maker(thread, ai_cl, persona_name, message.text)
             with sqlite3.connect("app.db") as connection:
                 connection.execute("UPDATE threads SET current_feeling=? WHERE username=?", (new_feeling, username))
             connection.close()
@@ -83,7 +85,7 @@ def worker():
                     pass  # main loop reconnects, we just skip the typing bubble
                 time.sleep(3)
 
-            cl.direct_send(text=reply, user_ids=[cl.user_id_from_username(username)])
+            ig_cl.direct_send(text=reply, user_ids=[ig_cl.user_id_from_username(username)])
             print("Answered!")
         except Exception as e:
             print("Worker error:", e)
@@ -164,7 +166,7 @@ if __name__ == "__main__":
             account_name = input("Input instagram account's username: ").strip().lower()            
             account_password = input("Input instagram account's password: ").strip()
 
-            if input("1 to use password, enter to use session id"):
+            if input("1 to use password, enter to use session id: "):
                 ig_cl = ig_client.ig_password_login(account_name, account_password)
             else:
                 ig_cl = ig_client.ig_session_login(account_name)
@@ -180,14 +182,61 @@ if __name__ == "__main__":
             print("Please input 1 or 2")
             continue
 
+    #Add personas
+    while True:
+        with sqlite3.connect("app.db") as connection:
+            cursor = connection.cursor()
+
+            row = cursor.execute("SELECT name, personality FROM persona").fetchall()
+
+            print("Select the persona you which to use or create/delete one")
+            count = 1
+            for persona in row:
+                print(f"{persona[0]} [{count}]")
+                count += 1
+            print(f"Create a persona [{count}]")
+            print(f"Delete a persona [{count + 1}]")
+
+            try:
+                selection = int(input("Select: ").strip())
+            except ValueError:
+                print("Input only a number")
+                continue
+
+            if selection <= (count - 1):
+                persona_name = row[selection - 1][0]
+                persona_personality = row[selection - 1][1]
+                break
+            elif selection == count:
+                persona_name = input("Input the name of your persona: ").strip()
+                persona_personality = input("Input the personality of your persona: ").strip()
+                persona_feeling = input("Input the current feeling of your persona: ").strip()
+                database.persona_init(persona_name, persona_personality, persona_feeling)
+            elif selection == (count + 1):
+                try:
+                    selection = int(input("Select: ").strip())
+                except ValueError:
+                    print("Input only a number")
+                    continue
+                if selection > (count - 1):
+                    continue
+                persona_name = row[selection - 1][0]
+                database.persona_delete(persona_name)
+                continue
+            else:
+                print("You picked a number higher than what was available")
+                continue
+    
     #Initialize a conversation or select one already existant
-    with sqlite3.connect("app.db") as connection:
-        cursor = connection.cursor()
+    while True:
+        with sqlite3.connect("app.db") as connection:
+            cursor = connection.cursor()
 
-        cursor.execute("SELECT username FROM threads")
-        rows = cursor.fetchall()
+            cursor.execute("SELECT username FROM threads")
+            rows = cursor.fetchall()
+        connection.close()
 
-        print("Select a user to message or create a new one")
+        print("Select a user to message, create a new one or delete one")
         count = 1
 
         usernames = []
@@ -197,66 +246,83 @@ if __name__ == "__main__":
             count += 1
 
         print(f"Create a new thread [{count}]")
-    connection.close()
+        print(f"Delete a thread [{count + 1}]")
 
-    try:
-        selection = int(input().strip())
-        if selection > count:
-            print("Your number is invalid")
-            exit()
-
-    except ValueError:
-        print("You inputed more than just a number")
-        exit()
-
-    #Conversation Initialization logic
-    if selection == count:
-        username = input("Input the username of the person you want to DM on instagram: ").strip().lower()
         try:
-            cl.user_id_from_username(username)
-        except UserNotFound:
-            print("The username you input is wrong")
-            exit()
-        usernames.append(username)
-        print(f"Will proceed with the initialization of a thread with {username}")
-        thread = thread_grabber(username)
+            selection = int(input("Select: ").strip())
+        except ValueError:
+            print("Input only a number")
+            continue
 
-        with sqlite3.connect("app.db") as connection:
-            cursor = connection.cursor()
+        if selection < 1 or selection > count + 1:
+            print("Your number is invalid")
+            continue
 
-            character = input("Input a description of your new character, go into as much details as possible: ")
-            feeling = input("Input the base feeling you want you character to be in when starting the conversation, make it short and simple: ")
-            thread_id = thread.id if thread else None
-            cursor.execute("INSERT INTO threads (thread_id, username, current_feeling, character) VALUES (?, ?, ?, ?)", (thread_id, username, feeling, character))
+        #Conversation Initialization logic
+        if selection == count:
+            username = input("Input the username of the person you want to DM on instagram: ").strip().lower()
+            ig_client.user_verification(username, ig_cl)
 
-            connection.commit()
+            print(f"Will proceed with the initialization of a thread with {username}")
+            thread = ig_client.thread_grabber(username, ig_cl)
 
-            #Random timer to prevent suspicions
-            time.sleep(random.randint(10, 20))
+            with sqlite3.connect("app.db") as connection:
+                cursor = connection.cursor()
 
-            message, new_feeling = message_maker(thread, username)
-            message_response = cl.direct_send(
-                text=message,
-                user_ids=[cl.user_id_from_username(username)]
-            )
-            new_thread_id = str(message_response.thread_id)
-            cursor.execute("UPDATE threads SET thread_id=?, current_feeling=? WHERE username=?", (new_thread_id, new_feeling, username))
-        connection.close()
+                thread_id = thread.id if thread else None
+                cursor.execute("INSERT INTO threads (thread_id, username, persona) VALUES (?, ?, ?)", (thread_id, username, persona_name))
 
-        thread = thread_grabber(username)
-        thread_saving(username, thread)
+                connection.commit()
 
-    else:
-        username = usernames[selection - 1]
-        thread = thread_loader(username)
+                #Random timer to prevent suspicions
+                time.sleep(random.randint(10, 20))
 
-        #Verifies that the thread is up to date, if not, makes it up to date
-        latest = cl.direct_messages(thread.id, amount=1)[0]
-        if latest and thread.messages and thread.messages[0].id == latest.id:
-            pass
+                message, new_feeling = ai_client.message_maker(thread, ai_cl, persona_name)
+                message_response = ig_cl.direct_send(
+                    text=message,
+                    user_ids=[ig_cl.user_id_from_username(username)]
+                )
+                new_thread_id = str(message_response.thread_id)
+                cursor.execute("UPDATE threads SET thread_id=? WHERE username=?", (new_thread_id, username))
+                cursor.execute("UPDATE persona SET current_feeling=? WHERE name=?", (new_feeling, persona_name))
+            connection.close()
+
+            thread = ig_client.thread_grabber(username, ig_cl)
+            ig_client.thread_saving(username, thread, aesgcm)
+            print("Thread created.")
+            break
+
+        elif selection == (count + 1):
+            if not usernames:
+                print("There are no threads to delete")
+                continue
+
+            try:
+                delete_selection = int(input("Input the number of the thread you wish to delete: ").strip())
+            except ValueError:
+                print("Didn't use a number")
+                continue
+
+            if delete_selection < 1 or delete_selection > len(usernames):
+                print("That thread number is invalid")
+                continue
+
+            username = usernames[delete_selection - 1]
+            database.user_delete(username)
+            print(f"Deleted thread for {username}. Returning to thread selection.")
+            continue
+
         else:
-            thread = thread_grabber(username)
+            username = usernames[selection - 1]
+            thread = ig_client.thread_loader(username, aesgcm)
 
+            #Verifies that the thread is up to date, if not, makes it up to date
+            latest = ig_client.direct_messages(thread.id, amount=1)[0]
+            if latest and thread.messages and thread.messages[0].id == latest.id:
+                pass
+            else:
+                thread = ig_client.thread_grabber(username, ig_cl)
+            break
     #This is the part that finalizes the initialization before loading the main bot loop
     print(f"Activating bot for {username}")
     print("Loading thread for real time display...")
@@ -269,8 +335,8 @@ if __name__ == "__main__":
 
 
     #Initialize the things for the realtime receiver    
-    cl.realtime_on("message", on_message)
-    rt = cl.realtime_connect()  
+    ig_cl.realtime_on("message", on_message)
+    rt = ig_cl.realtime_connect()  
     rt.direct_subscribe()
 
     t = threading.Thread(target=worker, daemon=True)
@@ -284,8 +350,8 @@ if __name__ == "__main__":
             increment_timer = 5
         except KeyboardInterrupt:
             print("Stopping everything...")
-            thread = thread_grabber(username)
-            thread_saving(username, thread)
+            thread = ig_client.thread_grabber(username, ig_cl)
+            ig_client.thread_saving(username, thread, aesgcm)
             exit()
         except TimeoutError:
             continue
@@ -294,7 +360,7 @@ if __name__ == "__main__":
             time.sleep(increment_timer)
             if increment_timer <= 300:
                 increment_timer = increment_timer * 2
-            rt = cl.realtime_connect()
+            rt = ig_cl.realtime_connect()
             rt.direct_subscribe()
 
 while False:

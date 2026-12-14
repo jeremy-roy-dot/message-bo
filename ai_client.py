@@ -8,7 +8,7 @@ from google.genai import errors as genai_errors
 from pydantic import BaseModel, Field
 
 #Initializes the AI client and returns it. Will exist the program on any error.
-def load_ai () -> bool:
+def load_ai ():
     try:
         with open("config.json", "r") as f:
             config = json.load(f)
@@ -33,10 +33,10 @@ class CharacterResponse(BaseModel):
     new_feeling: str = Field(description="The persona's mood right after sending this message, which is also the mood they will be in when the reply arrives. A short phrase of 2 to 6 words (example: 'tired but chill'). It should be a small change from the previous mood, shaped by the time that passed and any small event.")
 
 #Takes the convo_id and outputs a brand new message for the conversation based on the info in the database (takes thread_id, outputs message and new feeling post message)
-def message_maker(thread, username, message_to_answer="This is the initial boot so simply continue where the conversation left off. Make it make sense."):
+def message_maker(thread, ai_cl, persona_name, message_to_answer="This is the initial boot so simply continue where the conversation left off. Make it make sense."):
     with sqlite3.connect("app.db") as connection:
         cursor = connection.cursor()
-        cursor.execute("SELECT character, current_feeling FROM threads where username=?", (username,))
+        cursor.execute("SELECT personality, current_feeling FROM persona WHERE name=?", (persona_name,))
         row = cursor.fetchone()
         personality, feeling = row
 
@@ -100,7 +100,7 @@ def message_maker(thread, username, message_to_answer="This is the initial boot 
     while True:
         try:
             # Generate content with the JSON structure
-            output = ai_client.models.generate_content(
+            output = ai_cl.models.generate_content(
                 model="gemini-2.5-flash",
                 contents=prompt,
                 config={

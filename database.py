@@ -21,7 +21,7 @@ def init_db() -> bool:
         CREATE TABLE IF NOT EXISTS threads (
             thread_id TEXT PRIMARY KEY,
             username VARCHAR(30) NOT NULL UNIQUE,
-            persona VARCHAR(30) NOT NULL,
+            persona VARCHAR(30),
             thread_data BLOB,
             thread_nonce BLOB,
             unanswered_messages TEXT
@@ -41,14 +41,6 @@ def init_db() -> bool:
             description TEXT NOT NULL,
             length INTEGER NOT NULL,
             persona VARCHAR(30) NOT NULL
-        );
-        
-        -- Table that holds events that can happen randomly, length in minutes
-        CREATE TABLE IF NOT EXISTS events (
-            id INTEGER PRIMARY KEY,
-            name VARCHAR(30) NOT NULL,
-            description TEXT NOT NULL,
-            length INTEGER NOT NULL
         );
 
         -- table that holds events that happened to personas linked with the thread_id
@@ -106,17 +98,39 @@ def session_recupering (account_name, aesgcm):
     return session_dict
 
 #Saves a new persona to the database
-def persona_init (name, personality):
-    with sqlite3.open("app.db") as connection:
+def persona_init (name, personality, current_feeling):
+    with sqlite3.connect("app.db") as connection:
         cursor = connection.cursor()
-        cursor.execute("INSERT INTO persona VALUES (?, ?)", (name, personality))
+        cursor.execute("INSERT INTO persona VALUES (?, ?, ?)", (name, personality, current_feeling))
     connection.close()
+    print(f"Created the persona {name}")
 
 #Grabs the content of a persona
 def persona_fetching (username):
-    with sqlite3.open("app.db") as connection:
+    with sqlite3.connect("app.db") as connection:
         cursor = connection.cursor()
         persona_name = cursor.execute("SELECT persona FROM threads WHERE username=?", (username,)).fetchone()[0]
         persona_personality = cursor.execute("SELECT personality FROM persona WHERE name=?", (persona_name,)).fetchone()[0]
     connection.close()
     return persona_name, persona_personality
+
+def persona_delete (name):
+    with sqlite3.connect("app.db") as connection:
+        cursor = connection.cursor()
+
+        cursor.execute("DELETE FROM persona WHERE name=?", (name,))
+        cursor.execute("DELETE FROM event_history WHERE persona=?", (name,))
+        cursor.execute("DELETE FROM schedule WHERE persona=?", (name,))
+        cursor.execute("UPDATE threads SET persona = NULL WHERE persona=?", (name,))
+
+    connection.close()
+    print(f"Deleted the persona {name}")
+
+
+def user_delete (username):
+    with sqlite3.connect("app.db") as connection:
+        cursor = connection.cursor()
+
+        cursor.execute("DELETE FROM threads WHERE username=?", (username,))
+        print(f"Deleted user: {username} from the database")
+    connection.close()

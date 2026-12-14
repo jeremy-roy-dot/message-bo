@@ -6,7 +6,7 @@ import sqlite3
 import os
 
 #Saves the thread object
-def thread_saving (username, thread):
+def thread_saving (username, thread, aesgcm):
 
     thread_bytes = thread.model_dump_json().encode()
 
@@ -26,7 +26,7 @@ def thread_saving (username, thread):
     return True
 
 #Loads the thread obejct from the database
-def thread_loader (username):
+def thread_loader (username, aesgcm):
     with sqlite3.connect("app.db") as connection:
         cursor = connection.cursor()
 
@@ -145,10 +145,22 @@ def challenge_code_handler (username, choice):
     return False
 
 #Grabs the thread object from instagram, this contains everything about the specific thread
-def thread_grabber(username):
+def thread_grabber(username, cl):
 
     user_id = cl.user_id_from_username(username)
     result = cl.direct_thread_by_participants([int(user_id)])
     thread_id = result.get("thread", {}).get("thread_id")
 
     return cl.direct_thread(thread_id=thread_id, amount=1000)
+
+def user_verification (username, cl=None):
+    if cl is None:
+        cl = Client()
+        cl.challenge_code_handler = challenge_code_handler
+
+    try:
+        cl.user_id_from_username(username)
+        return True
+    except UserNotFound as e:
+        print(f"{e}: user doesn't exist")
+        exit()
