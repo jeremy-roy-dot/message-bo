@@ -9,10 +9,10 @@ def init_db() -> bool:
         cursor = connection.cursor()
 
         create_table_query = """
-        -- Session_nounce and _data are the session information, it can load on successful reinitialization
-        CREATE TABLE IF NOT EXISTS users (
-            user_id TEXT PRIMARY KEY,
-            username VARCHAR(30) NOT NULL UNIQUE,
+        -- Session_nounce and session_data are the session information, it can load on successful reinitialization
+        CREATE TABLE IF NOT EXISTS accounts (
+            account_id TEXT PRIMARY KEY,
+            account_name VARCHAR(30) NOT NULL UNIQUE,
             session_nonce BLOB,
             session_data BLOB
         );
@@ -60,7 +60,7 @@ def init_db() -> bool:
             date TEXT NOT NULL
         );
 
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username on users(username);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_account_name on accounts(account_name);
 
         CREATE INDEX IF NOT EXISTS idx_schedules_persona on schedule(persona);
 
@@ -72,37 +72,51 @@ def init_db() -> bool:
     return True
 
 #Saves the sessions.json file from the instagrapi client to the database of the user
-def session_logging (username) -> bool:
-    client = ensure_logged_in("session_logging")
+def session_logging (account_name, client, aesgcm) -> bool:
     session_bytes = json.dumps(client.get_settings()).encode()
     nonce = os.urandom(12)
-    ciphertext = AESGCM.encrypt(nonce, session_bytes, username.encode())
+    ciphertext = aesgcm.encrypt(nonce, session_bytes, account_name.encode())
 
     with sqlite3.connect("app.db") as connection:
         cursor = connection.cursor()
 
         update_query = """
-        UPDATE users
+        UPDATE accounts
         SET session_nonce = ?, session_data = ?
-        WHERE username = ?;
+        WHERE account_name = ?;
         """
-        cursor.execute(update_query, [nonce, ciphertext, username])
+        cursor.execute(update_query, (nonce, ciphertext, account_name))
 
         print("Session succesfully saved to database")
     return True
 
 #Loads the session data from the database into the instagrapi client
-def session_recupering (username):
+def session_recupering (account_name, aesgcm):
 
     with sqlite3.connect("app.db") as connection:
         cursor = connection.cursor()
 
         retrieve_query = """
-        SELECT session_nonce, session_data FROM users WHERE username = ?
+        SELECT session_nonce, session_data FROM accounts WHERE account_name = ?
         """
-
-        cursor.execute(retrieve_query, [username])
+        cursor.execute(retrieve_query, (account_name,))
         row = cursor.fetchone()
 
-        session_dict = json.loads(str(AESGCM.decrypt(row[0], row[1], username.encode()).decode()))
+        session_dict = json.loads(str(aesgcm.decrypt(row[0], row[1], account_name.encode()).decode()))
     return session_dict
+
+#Saves a new persona to the database
+def persona_init (name, personality):
+    with sqlite3.open("app.db") as connection:
+        cursor = connection.cursor()
+        cursor.execute("INSERT INTO persona VALUES (?, ?)", (name, personality))
+    connection.close()
+
+#Grabs the content of a persona
+def persona_fetching (username):
+    with sqlite3.open("app.db") as connection:
+        cursor = connection.cursor()
+        persona_name = cursor.execute("SELECT persona FROM threads WHERE username=?", (username,)).fetchone()[0]
+        persona_personality = cursor.execute("SELECT personality FROM persona WHERE name=?", (persona_name,)).fetchone()[0]
+    connection.close()
+    return persona_name, persona_personality

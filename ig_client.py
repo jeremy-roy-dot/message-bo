@@ -1,19 +1,9 @@
-from ig_client import Client
+from instagrapi import Client
 from instagrapi.exceptions import BadPassword, UnknownError, LoginRequired, ChallengeRequired, ClientBadRequestError, TwoFactorRequired, ChallengeError, ChallengeUnknownStep, ChallengeSelfieCaptcha, RecaptchaChallengeForm, ClientError, UserNotFound
 from instagrapi.mixins.challenge import ChallengeChoice
 from instagrapi.types import DirectThread
 import sqlite3
 import os
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
-#Security function used to raise an error if the client is not initialized and if it is then it sets client to cl
-def ensure_logged_in(action_name: str) -> Client:
-    global cl
-    if cl is None:
-        raise LoginRequired(f"{action_name} cannot run before the Instagram client is initialized.")
-    if getattr(cl, "user_id", None) is None:
-        raise LoginRequired(f"{action_name} cannot run before logging in.")
-    return cl
 
 #Saves the thread object
 def thread_saving (username, thread):
@@ -86,35 +76,33 @@ def thread_remover ():
         print(f"Successfully removed the thread with {row[choice - 1][0]} from the db")
         return True
 
+
 #Log the user in, will need to be used in the instagrapi full client loading logic later
-def instagrapi_password_login (username, password) -> bool:
-    global cl
+def ig_password_login (username, password, cl=None):
     if cl is None:
-        raise LoginRequired("Instagram client was not initialized before login.")
+        cl = Client()
+        cl.challenge_code_handler = challenge_code_handler
 
-    cl.challenge_code_handler = challenge_code_handler
-
-    try: #to login
+    try:
         cl.login(username, password)
         print("You're logged in!")
-        return True
+        return cl
+    
     except TwoFactorRequired:
         print("2FA triggered")
         twoFA_code = input("Input you code from your authentificator app: ").strip()
+
         if cl.login(username, password, verification_code=twoFA_code):
             print("You are logged in!")
-            return True
+            return cl
         else:
-            print("There's been an issue, please restart")
-            return False
+            raise ValueError("There's an issue with your 2FA code. Restart the program")
 
 #Loads back the session if it exists
-def instagrapi_backin (username) -> bool:
-    global cl
+def ig_backin (username, session_data, cl=None):
     if cl is None:
-        raise LoginRequired("Instagram client was not initialized before restoring a session.")
-
-    session_data = session_recupering(username)
+        cl = Client()
+        cl.challenge_code_handler = challenge_code_handler
     cl.set_settings(session_data)
 
     try:
@@ -122,32 +110,30 @@ def instagrapi_backin (username) -> bool:
             raise LoginRequired("Session restore attempted before login.")
         cl.get_timeline_feed()
         print("You are logged in")
-        return True
+        return cl
     
-    except LoginRequired: #session is expired
+    except LoginRequired:
         old_settings = cl.get_settings()
         cl.set_settings({})
         cl.set_uuids(old_settings["uuids"])
         cl.set_device(old_settings["device_settings"])
         cl.set_user_agent(old_settings["user_agent"])
-        if input("You need to login again as your session has expired. [1] to use password [2] to use a new session id: ") == "1":
-            password = input("You must input your password")
-            if not instagrapi_password_login(username, password):
-                print("Stopping program")
-                exit()
-            if not (database.session_logging(username) == True):
-                print("There's been an issue, stopping program")
-                exit()
-            print("You are logged in")
-            return True
-        else:
-            print("Using a session id")
-            print(f"Please acquire a session id from a web browser for {username} and input it")
-            session_id = input("Input session id: ").strip()
-            cl.login_by_sessionid(session_id)
-            session_logging(username)
-            print("You are logged in") #This might be false
-            return True
+        
+        password = input("Failed to load your session. You need to login. Input your password: ").strip()
+        cl = ig_password_login(username, password, cl)
+        return cl
+
+#Session login
+def ig_session_login (username, cl=None):
+    if cl is None:
+        cl = Client()
+        cl.challenge_code_handler = challenge_code_handler
+
+    cl.login_by_sessionid(input(f"Input a session id for account: {username} ").strip())
+    cl.get_timeline_feed()
+    print("You are logged in")
+    
+    return cl
 
 #Handles the code request from instagram
 def challenge_code_handler (username, choice):
@@ -160,7 +146,6 @@ def challenge_code_handler (username, choice):
 
 #Grabs the thread object from instagram, this contains everything about the specific thread
 def thread_grabber(username):
-    cl = ensure_logged_in("thread_grabber")
 
     user_id = cl.user_id_from_username(username)
     result = cl.direct_thread_by_participants([int(user_id)])

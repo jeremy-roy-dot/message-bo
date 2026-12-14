@@ -7,35 +7,25 @@ from google import genai
 from google.genai import errors as genai_errors
 from pydantic import BaseModel, Field
 
-#Loads the Gemini AI client from the API key in the config file
+#Initializes the AI client and returns it. Will exist the program on any error.
 def load_ai () -> bool:
-    with open(CONFIG_FILE, "r") as f:
-        config = json.load(f)
-
     try:
+        with open("config.json", "r") as f:
+            config = json.load(f)
         gemini_key = config.get("GEMINI_API_KEY")
 
         if not gemini_key:
-            print("Gemini API key is missing from the config.json file, please add it")
-            return False
-
-        global ai_client
-        ai_client = genai.Client(api_key=gemini_key)
-        print("Api key loaded succesfully")
-        return True
+            raise ValueError("Gemini API key is missing from the config.json file, please add it")
+        return genai.Client(api_key=gemini_key)
 
     except FileNotFoundError:
-        print("Error: Could not find your 'config.json' file.")
-        return False
+        raise SystemExit("Error: Could not find your 'config.json' file.")
     except json.JSONDecodeError:
-        print("Error: 'config.json' is badly formatted (check your commas/brackets).")
-        return False
+        raise SystemExit("Error: 'config.json' is badly formatted (check commas/brackets).")
     except ValueError as e:
-        print(f"Configuration Error: {e}")
-        return False
+        raise SystemExit(f"Configuration Error: {e}")
     except genai_errors.APIError as e:
-        print(f"Google API Authentication Error: {e.message}")
-        return False
+        raise SystemExit(f"Google API Authentication Error: {e.message}")
 
 # Makes the response format
 class CharacterResponse(BaseModel):

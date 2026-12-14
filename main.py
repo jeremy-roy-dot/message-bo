@@ -13,12 +13,14 @@ import threading
 
 import database
 import ig_client
+import ai_client
 
-cl = None
 q = queue.Queue()
 
 #Creates or load the key in charge of encrypting the session data json files that go into the database
 def get_or_create_json_key ():
+
+    CONFIG_FILE = "config.json"
 
     if os.path.exists(CONFIG_FILE):
         with open(CONFIG_FILE, "r") as f:
@@ -88,17 +90,12 @@ def worker():
 
 #App logic
 if __name__ == "__main__":
-    print()
-
     database.init_db() #Initializes Database
-    CONFIG_FILE = "config.json" #Links config.json file to its variable
+
     #Manages the AES-GCM encryption key, it gets written to your config.json file
     key = get_or_create_json_key()
     aesgcm = AESGCM(key)
-    cl = Client() #Intialize instagrapi client
-    print()
     
-    #Load Gemini API key from the config.json file
     print("----------")
     print("If you haven't done it, you need to add your Gemini API key inside the config.json file, like this:")
     print("""
@@ -110,92 +107,77 @@ if __name__ == "__main__":
     print("Do not touch the SECRET_KEY as it is automatically generated")
     print("----------\n")
 
-    #Tries to load Gemini
-    if load_ai():
-        print("Gemini API succesfully loaded!")
-        print("----------")
-    else:
-        print("Check error above")
-        exit()
+    
+    ai_cl = ai_client.load_ai() #Initializes the ai client to the main loop
+
 
     #Instagrapi initiation
     while True: #Changed for testing sake
         print("Instagrapi Initiation:")
-        print("- Login to existing user [1]\n- Sign up with new user [2]\n- Remove a thread from the database [3] \n- Close program [4] or [ctrl + c]")
+        print("- Login to existing user [1]\n- Sign up with new user [2]")
         key = input().strip()
-        print("----------\n")
-        
-        #Close program
-        if key == "4":
-            print("Stopping program...")
-            exit()
-
-        elif key == "3":
-            thread_remover()
-            continue
 
         #Log into an existing user
-        elif key == "1":
-            #Gets all users from the database and prints them
+        if key == "1":
+
+            #Gets all accounts from the database and prints them
             with sqlite3.connect("app.db") as connection:
                 cursor = connection.cursor()
 
-                query = "SELECT username FROM users;"
+                query = "SELECT account_name FROM accounts;"
                 cursor.execute(query)
                 profiles = cursor.fetchall()
 
-                print("Select User:")
-                user_count = 1
+                print("Select Account:")
+                account_count = 1
                 #If there are no registered user, says it and goes back to the start with instagrapi initialization
                 if not profiles:
-                    print("No User exists")
+                    print("No Account exists")
                     continue
-                for username in profiles:
-                    print(f"User: {username[0]} [{user_count}]")
-                    user_count += 1
-            print("(ctrl + c to close)")
+                for account_name in profiles:
+                    print(f"Account: {account_name[0]} [{account_count}]")
+                    account_count += 1
+            connection.close()
 
             #Requests the user to choose a user
             while True:
-                user_number = input("Input number of the user you want: ").strip()
+                account_number = input("Input number of the account you want: ").strip()
                 try:
-                    user_number = int(user_number)
+                    account_number = int(account_number)
                     break
                 except ValueError:
-                    print("Uses a number next time.")
+                    print("Input a number.")
                     continue
-            print(f"Success choosing user[{user_number}]: {profiles[user_number - 1][0]}")
 
-            #Requests password and tries to login, if instagrapi_backin fails, it auto closes the program
-            if instagrapi_backin(profiles[user_number - 1][0]):
-                print(f"Successfully logged in as: {profiles[user_number - 1][0]}")
-                break
+            account_name = profiles[account_number - 1][0]
+            print(f"Success choosing account[{account_number}]: {account_name}")
 
-        #Create a new user
+            session_data = database.session_recupering(account_name, aesgcm)
+            ig_cl = ig_client.ig_backin(account_name, session_data)
+            database.session_logging(account_name, ig_cl, aesgcm) # Updates the session in the database in case the session had expired
+            break
+
+        #Create a new account
         elif key == "2":
-            print("Creating a new user: ")
-            user_name = input("Input instagram username: ").strip().lower()            
-            if input("Input [1] to login with password [2] to use a session id: ") == "1":
-                print("Using password")
+            print("Creating a new account: ")
 
-                user_password = input("Input instagram password: ").strip()
-                if not instagrapi_password_login(user_name, user_password):
-                    continue
+            account_name = input("Input instagram account's username: ").strip().lower()            
+            account_password = input("Input instagram account's password: ").strip()
+
+            if input("1 to use password, enter to use session id"):
+                ig_cl = ig_client.ig_password_login(account_name, account_password)
             else:
-                print("Using session id")
-                cl.login_by_sessionid(input("Input session id: ").strip())
+                ig_cl = ig_client.ig_session_login(account_name)
+                
             #Logs the new session data into the database for a complete table
             with sqlite3.connect("app.db") as connection:
                 cursor = connection.cursor()
-                cursor.execute("INSERT INTO users (username) VALUES (?);", (user_name,))
-            session_logging(user_name)
-            print("You are setup!")
-            print("----------\n")
+                cursor.execute("INSERT INTO accounts (account_name) VALUES (?);", (account_name,))
+            database.session_logging(account_name, ig_cl, aesgcm) # Logs the full session info in the database
             break
 
-        #wrong input handling
         else:
-            print("Please input 1, 2 or 3")
+            print("Please input 1 or 2")
             continue
 
     #Initialize a conversation or select one already existant
