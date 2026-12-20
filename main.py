@@ -65,7 +65,7 @@ def worker():
                 continue  # your own reply woke us up, ignore it
 
             log_format = message.timestamp.strftime("%Y-%m-%d %H:%M:%S")
-            print(f"[{log_format}] user: {message.text}")
+            print(f"[{log_format}] {username}: {message.text}")
 
             time.sleep(random.randint(10, 30))
             ig_cl.direct_send_seen(thread.id)
@@ -75,7 +75,7 @@ def worker():
 
             reply, new_feeling = ai_client.message_maker(thread, ai_cl, persona_name, message.text)
             with sqlite3.connect("app.db") as connection:
-                connection.execute("UPDATE threads SET current_feeling=? WHERE username=?", (new_feeling, username))
+                connection.execute("UPDATE persona SET current_feeling=? WHERE name=?", (new_feeling, persona_name))
             connection.close()
 
             for _ in range(max(1, round(len(reply) * 0.25 / 3))):
@@ -317,7 +317,7 @@ if __name__ == "__main__":
             thread = ig_client.thread_loader(username, aesgcm)
 
             #Verifies that the thread is up to date, if not, makes it up to date
-            latest = ig_client.direct_messages(thread.id, amount=1)[0]
+            latest = ig_cl.direct_messages(thread.id, amount=1)[0]
             if latest and thread.messages and thread.messages[0].id == latest.id:
                 pass
             else:
@@ -379,6 +379,8 @@ while False:
     # - Sent message, content of last 5 messages, persona: send another message?
     # - Past event history
     # - Event history per thread
+    # - decision model handles mood
+    # - decision model handles intensity of mood
 
     # Currently:
     # - Adding the decision model

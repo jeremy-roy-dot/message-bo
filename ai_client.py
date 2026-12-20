@@ -16,7 +16,7 @@ def load_ai ():
 
         if not gemini_key:
             raise ValueError("Gemini API key is missing from the config.json file, please add it")
-        return genai.Client(api_key=gemini_key)
+        return genai.Client(api_key=gemini_key, http_options={"api_version": "v1beta"})
 
     except FileNotFoundError:
         raise SystemExit("Error: Could not find your 'config.json' file.")
@@ -133,5 +133,5 @@ def message_maker(thread, ai_cl, persona_name, message_to_answer="This is the in
                 continue
 
 #Decision evaluation
-def reply_evaluation ():
+def reply_evaluation (ai_cl):
     pass
