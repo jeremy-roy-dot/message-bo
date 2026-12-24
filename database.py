@@ -40,7 +40,11 @@ def init_db() -> bool:
             name VARCHAR(30) NOT NULL,
             description TEXT NOT NULL,
             length INTEGER NOT NULL,
-            persona VARCHAR(30) NOT NULL
+            persona VARCHAR(30) NOT NULL,
+            weekday VARCHAR(30) NOT NULL,
+            start_time VARCHAR(30) NOT NULL,
+            availability INTEGER NOT NULL,
+            allows_phone BOOLEAN NOT NULL
         );
 
         -- table that holds events that happened to personas linked with the thread_id
@@ -48,7 +52,10 @@ def init_db() -> bool:
             id INTEGER PRIMARY KEY,
             persona VARCHAR(30) NOT NULL,
             thread_id TEXT NOT NULL,
-            event_id INTEGER NOT NULL,
+            event_name VARCHAR(30) NOT NULL,
+            event_description TEXT NOT NULL,
+            event_length INTEGER NOT NULL,
+            event_availability INTEGER NOT NULL,
             date TEXT NOT NULL
         );
 
