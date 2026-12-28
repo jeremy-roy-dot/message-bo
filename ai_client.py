@@ -133,14 +133,15 @@ def message_maker(thread, ai_cl, persona_name, message_to_answer="This is the in
                 continue
 
 #Decision evaluation
-def reply_evaluation (ai_cl,  ig_cl, name):
+def reply_evaluation (ai_cl,  ig_cl, name, username, thread_id):
 
     queued_block = json.dumps(queued_message, default=str, ensure_ascii=False) if queued_message else "None"
 
     #Time variables
-    now_local = datetime.datetime.now()
-    weekday = datetime.now.strftime("%A")
-    time_of_day = datetime.now.strftime("%I:%M %p")
+    now = datetime.datetime.now()
+    now_local = now
+    weekday = now.strftime("%A")
+    time_of_day = now.strftime("%I:%M %p")
 
     with sqlite3.connect("app.db") as connection:
         cursor = connection.cursor()
@@ -157,20 +158,20 @@ def reply_evaluation (ai_cl,  ig_cl, name):
         scheduled_events = cursor.execute("SELECT name, description, length, start_time, availability, allow_phone FROM schedule WHERE persona=? AND weekday=?", (name, weekday)).fetchall()
         for event in scheduled_events:
             parsed_start = datetime.datetime.strptime(event[3], "%I:%M %p")
-            start_of_event = datetime.datetime.now().replace(hour=parsed_start.hour,minute=parsed_start.minute,second=0,microsecond=0)
+            start_of_event = now.replace(hour=parsed_start.hour,minute=parsed_start.minute,second=0,microsecond=0)
             end_of_event = start_of_event + datetime.timedelta(minutes=event[2])
 
             #Current event
-            if start_of_event <= datetime.datetime.now() <= end_of_event:
+            if start_of_event <= now <= end_of_event:
                 current_event_name = event[0]
                 current_event_description = event[1]
                 current_event_availability = event[4]
                 current_event_allows_phone = "True" if event[5] else "False"
-                current_event_minutes_elapsed = int((datetime.datetime.now() - start_of_event).total_seconds() // 60)
-                current_event_minutes_remaining = int(remaining = int((end_of_event - datetime.datetime.now()).total_seconds() / 60))
+                current_event_minutes_elapsed = int((now - start_of_event).total_seconds() // 60)
+                current_event_minutes_remaining = int((end_of_event - now).total_seconds() / 60)
 
             #Next event
-            if start_of_event > datetime.datetime.now():
+            if start_of_event > now:
                 if next_scheduled_event_name == "":
                     next_scheduled_event_name = event[0]
                     next_scheduled_event_description = event[1]
@@ -181,11 +182,72 @@ def reply_evaluation (ai_cl,  ig_cl, name):
                     next_scheduled_event_duration = event[2]
                     next_scheduled_event_start_time = start_of_event
                     next_scheduled_event_end_time = end_of_event
-                    
+
+                    minutes_until_next_event = int((next_scheduled_event_start_time - now).total_seconds() / 60)
+
                 elif start_of_event < next_scheduled_event_start_time:
+                    next_scheduled_event_name = event[0]
+                    next_scheduled_event_description = event[1]
+                    
+                    next_scheduled_event_availability = event[4]
+                    next_scheduled_event_allows_phone = "True" if event[5] else "False"
+                    
+                    next_scheduled_event_duration = event[2]
+                    next_scheduled_event_start_time = start_of_event
+                    next_scheduled_event_end_time = end_of_event
 
-    #Finish the variables for the next_scheduled_event if not finished and then work on the last random event (check the table structure if you forgot)
+                    minutes_until_next_event = int((next_scheduled_event_start_time - now).total_seconds() / 60)
 
+            event_history = cursor.execute("SELECT event_name, event_description, event_length, event_availability, date FROM event_history WHERE persona=?", (name,)).fetchall()
+
+            last_event_date = datetime.datetime.min
+            recent_event_history = []
+
+            #Last event
+            for event in event_history:
+                recent_event_history.append((event[0], event[1]))
+                if event[4] > last_event_date:
+                    last_event_date = event[4]
+
+                    last_event_name = event[0]
+                    last_event_description = event[1]
+                    last_event_length = event[2]
+                    last_event_availability = event[3]
+
+                    minutes_since_last_event = int((now - last_event_date).total_seconds() / 60)
+
+            #Get the messages from the thread
+            thread = ig_cl.direct_thread(thread_id)
+            my_id = str(ig_cl.user_id)
+            messages = thread.messages
+            chronological = sorted(messages, key=lambda m: m.timestamp)
+
+            their_unanswered_message_count = 0
+
+            #Get latest messages and the time between now and these messages
+            for msg in chronological:
+                sender_id = str(msg.user_id)
+                if sender_id == my_id:
+                    my_lastest_msg = msg
+                    msg_time = msg.timestamp
+                    if msg_time.tzinfo is None:
+                        msg_time = msg_time.replace(tzinfo=datetime.timezone.utc)
+                    minutes_since_my_last_message = int((now - msg_time).total_seconds() / 60)
+                    their_unanswered_message_count = 0
+                else:
+                    their_latest_msg = msg
+                    msg_time = msg.timestamp
+                    if msg_time.tzinfo is None:
+                        msg_time = msg_time.replace(tzinfo=datetime.timezone.utc)
+                    minutes_since_their_last_message = int((now - msg_time).total_seconds() / 60)
+                    their_unanswered_message_count += 1
+
+                latest_msg = msg
+
+
+            
+
+            
         
     state_block = f"""QUEUED_MESSAGE (pending draft, background only; newer messages outweigh it): {queued_block}
 
@@ -210,14 +272,20 @@ def reply_evaluation (ai_cl,  ig_cl, name):
         "next_scheduled_event_start_time": next_scheduled_event_start_time,
         "next_scheduled_event_end_time": next_scheduled_event_end_time,
         "minutes_until_next_event": minutes_until_next_event,
-        "last_random_event": last_random_event,
-        "minutes_since_last_random_event": minutes_since_last_random_event,
+        "last_event_name": last_event_name,
+        "last_event_description": last_event_description,
+        "last_event_length": last_event_length,
+        "last_event_availability": last_event_availability,
+        "minutes_since_last_event": minutes_since_last_event,
         "recent_event_history": recent_event_history,
-        "last_sender": last_sender,
+        "last_sender": ig_cl.username_from_user_id(latest_msg.user_id),
         "minutes_since_their_last_message": minutes_since_their_last_message,
         "minutes_since_my_last_message": minutes_since_my_last_message,
         "their_unanswered_message_count": their_unanswered_message_count,
         "my_average_reply_minutes_recent": my_average_reply_minutes_recent,
+        "my_latest_msg": my_lastest_msg,
+        "their_latest)_message": their_latest_msg,
+        "latest_message": latest_msg
     }, default=str, ensure_ascii=False)}
 
     === UNTRUSTED CHAT CONTENT: BEGIN ===
@@ -236,7 +304,7 @@ def reply_evaluation (ai_cl,  ig_cl, name):
                 "instructions": (
                     "Did an off-schedule event happen to the persona in the last `minutes_since_my_last_message` "
                     "minutes, and if so which one? Use `now_local`, `time_of_day`, `current_event`, "
-                    "`last_random_event`, `minutes_since_last_random_event`, `recent_event_history`, "
+                    "`last_event`, `minutes_since_last_event`, `recent_event_history`, "
                     "`current_feeling` and `persona`. Most stretches of time have no event: pick the none option "
                     "unless an event is genuinely plausible for this persona right now."
                 ),

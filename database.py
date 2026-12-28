@@ -51,7 +51,6 @@ def init_db() -> bool:
         CREATE TABLE IF NOT EXISTS event_history (
             id INTEGER PRIMARY KEY,
             persona VARCHAR(30) NOT NULL,
-            thread_id TEXT NOT NULL,
             event_name VARCHAR(30) NOT NULL,
             event_description TEXT NOT NULL,
             event_length INTEGER NOT NULL,
